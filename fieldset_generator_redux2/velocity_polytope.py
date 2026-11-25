@@ -2,10 +2,6 @@
 velocity_polytope.py
 
 Self-contained kinematic velocity-polytope construction and boundary sampling.
-This strips the pieces of experiments/kinematic_boundary_rollout_limited.py and
-experiments/sampling_methods.py that fieldset_generator_redux1/
-generate_rollouts_2.py relies on, so redux2 scripts need no imports from the
-experiments package for boundary-velocity sampling.
 
 The polytope functions take a parameter bundle (e.g.
 ``mecanum_fixed_axis.MecanumPhysicsParams``) and only read its ``wb_hlength``,

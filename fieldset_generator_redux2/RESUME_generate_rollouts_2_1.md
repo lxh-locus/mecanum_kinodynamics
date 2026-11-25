@@ -10,8 +10,11 @@ sampler**, with zero imports from the `experiments/` package.
 - [x] `mecanum_fixed_axis.py` — sliding dynamics + trajectory rollout (done)
 - [x] `velocity_polytope.py` — polytope construction + boundary sampling (done)
 - [x] `test_mecanum_fixed_axis.py`, `test_velocity_polytope.py` — 24 tests passing
-- [ ] `generate_rollouts_2_1.py` — stripped port of
-      `fieldset_generator_redux1/generate_rollouts_2.py` (**next step**)
+- [x] `generate_rollouts_2_1.py` — stripped port of
+      `fieldset_generator_redux1/generate_rollouts_2.py`; it keeps only the
+      fixed-axis model and local shrunk-contour sampler. The 26 redux2 tests
+      pass, and a stationary-field smoke archive matched all 14 redux1 archive
+      keys and arrays.
 
 Both modules were verified bit-identical against the `experiments/` originals
 (deceleration over 200 random states, full rollouts, delay helpers, the
@@ -29,8 +32,8 @@ degrees 0–3) before the verification script was discarded.
 | `sliding_deceleration_coulomb_fixed_axis(body_velocity, wheel_braking_deceleration, params, tolerance)` | Unchanged |
 | `rollout_sliding_deceleration(body_velocity, wheel_braking_deceleration, params, dt, max_time, ...)` | Hardcoded to fixed-axis; no `deceleration_fn`/`deceleration_kwargs` |
 | `integrate_response_delay(initial_velocity, duration, dt)` | Ported from `generate_rollouts_2.py` |
-| `append_response_delay(initial_velocity, braking_poses, delay, dt)` | Ported from `generate_rollouts_2.py` |
-| `fixed_axis_braking_rollout(initial_velocity, body_x_braking_deceleration, delay, params, dt, max_time)` | New convenience; returns `(trajectory, stop_time, stopped, wheel_braking)` — equivalent to `strategy_rollout(...)`'s `"sliding-coulomb-fixed-axis"` path including the delay hold |
+| `prepend_response_delay(initial_velocity, braking_poses, delay, dt)` | Ported from `generate_rollouts_2.py` |
+| `fixed_axis_braking_rollout(initial_velocity, single_wheel_braking_deceleration, delay, params, dt, max_time)` | New convenience; returns `(trajectory, stop_time, stopped, wheel_braking)` — equivalent to `strategy_rollout(...)`'s `"sliding-coulomb-fixed-axis"` path including the delay hold |
 
 ### `velocity_polytope.py`
 
@@ -49,7 +52,7 @@ Port `fieldset_generator_redux1/generate_rollouts_2.py`, replacing all
 1. **Strategies**: keep only the fixed-axis path. Delete `STRATEGIES`,
    `STRATEGY_FILENAME_LABELS`, the `--strategy` flag, and the
    `strategy_rollout` dispatcher — call `fixed_axis_braking_rollout` directly
-   (it already folds in `append_response_delay`). Filename label stays
+   (it already folds in `prepend_response_delay`). Filename label stays
    `fixed-axis` (archives named `{field}_fixed-axis_rollouts.npz/.png`).
 2. **Sampling**: delete the `--sampling-method` flag (`bisect` is gone); always
    use `sample_boundary_velocities`.
@@ -79,7 +82,7 @@ Keep (config-driven, still needed):
 
 ## Validation after writing the script
 
-- `cd fieldset_generator_redux2 && python -m pytest` (24 tests)
+- `cd fieldset_generator_redux2 && python -m pytest` (26 tests)
 - Smoke run: `python generate_rollouts_2_1.py --save-rollout-data` and diff a
   resulting `.npz` against the redux1 output for the same config/field with
   `--strategy sliding-coulomb-fixed-axis --sampling-method shrink` to confirm
