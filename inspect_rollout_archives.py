@@ -26,14 +26,18 @@ logging.getLogger("matplotlib.axes._base").addFilter(
 
 def load_inspection_archive(path):
     """Load an archive plus the initial velocities needed for matching."""
-    field_name, poses, lengths, footprint_vertices, footprint_indices = load_archive(path)
-    archive = np.load(path, allow_pickle=False)
-    if "initial_velocities" not in archive.files:
+    (
+        field_name,
+        poses,
+        lengths,
+        footprint_vertices,
+        footprint_indices,
+        initial_velocities,
+    ) = load_archive(path)
+    if initial_velocities is None:
         raise ValueError(f"{path} is missing required key: initial_velocities")
-    initial_velocities = archive["initial_velocities"]
-    if initial_velocities.shape != (poses.shape[0], 3):
-        raise ValueError(f"{path} initial_velocities must have shape (rollout, 3)")
-    dt = float(archive["dt"]) if "dt" in archive.files else float("nan")
+    with np.load(path, allow_pickle=False) as archive:
+        dt = float(archive["dt"]) if "dt" in archive.files else float("nan")
     if dt <= 0.0:
         raise ValueError(f"{path} dt must be positive")
     return {

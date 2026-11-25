@@ -41,6 +41,9 @@ def load_archive(path):
     footprint_vertices = archive["footprint_vertices"]
     footprint_names = archive["footprint_names"]
     trajectory_footprint_indices = archive["trajectory_footprint_indices"]
+    initial_velocities = (
+        archive["initial_velocities"] if "initial_velocities" in archive.files else None
+    )
     if footprint_vertices.ndim != 3 or footprint_vertices.shape[1:] != (4, 2):
         raise ValueError(f"{path} footprint_vertices must have shape (footprint, 4, 2)")
     if footprint_names.shape != (footprint_vertices.shape[0],):
@@ -49,7 +52,32 @@ def load_archive(path):
         raise ValueError(f"{path} trajectory_footprint_indices must have one value per rollout")
     if np.any(trajectory_footprint_indices < 0) or np.any(trajectory_footprint_indices >= len(footprint_vertices)):
         raise ValueError(f"{path} contains invalid trajectory footprint indices")
-    return archive["field_name"].item(), poses, lengths, footprint_vertices, trajectory_footprint_indices
+    if initial_velocities is not None and initial_velocities.shape != (poses.shape[0], 3):
+        raise ValueError(f"{path} initial_velocities must have shape (rollout, 3)")
+    return (
+        archive["field_name"].item(),
+        poses,
+        lengths,
+        footprint_vertices,
+        trajectory_footprint_indices,
+        initial_velocities,
+    )
+
+
+def format_velocity_bounds(initial_velocities):
+    """Describe the sampled min/max initial velocities for an archive."""
+    if initial_velocities is None:
+        return "velocity bounds unavailable"
+    if not len(initial_velocities):
+        return "no initial velocities"
+
+    lower = np.min(initial_velocities, axis=0)
+    upper = np.max(initial_velocities, axis=0)
+    return (
+        f"vx [{lower[0]:.3g}, {upper[0]:.3g}] m/s\n"
+        f"vy [{lower[1]:.3g}, {upper[1]:.3g}] m/s\n"
+        f"omega [{lower[2]:.3g}, {upper[2]:.3g}] rad/s"
+    )
 
 
 def footprint_corners(footprint_vertices, x, y, yaw):
@@ -110,7 +138,14 @@ def plot_fused_footprints(axis, trajectories, footprint_vertices, footprint_indi
 
 def plot_archive(axis, path, color, label, alpha, line_width, show_trajectories, show_footprints, fuse_footprints):
     """Plot selected trajectory and terminal-footprint data from one archive."""
-    field_name, poses, lengths, footprint_vertices, footprint_indices = load_archive(path)
+    (
+        field_name,
+        poses,
+        lengths,
+        footprint_vertices,
+        footprint_indices,
+        initial_velocities,
+    ) = load_archive(path)
     trajectories = []
     trajectory_footprint_indices = []
     for index, length in enumerate(lengths):
@@ -151,7 +186,7 @@ def plot_archive(axis, path, color, label, alpha, line_width, show_trajectories,
             alpha,
             line_width,
         )
-    return field_name, len(lengths), footprint_vertices
+    return field_name, len(lengths), footprint_vertices, initial_velocities
 
 
 def main():
@@ -195,10 +230,11 @@ def main():
     if args.fuse_footprints and not args.show_footprints:
         raise ValueError("fuse-footprints requires show-footprints")
 
-    figure, axis = plt.subplots(figsize=(10, 10))
+    figure, axis = plt.subplots(figsize=(10, 10), layout="constrained")
+    velocity_bounds = []
     for archive_path, color in args.archive:
         path = Path(archive_path)
-        field_name, count, footprint_vertices = plot_archive(
+        field_name, count, footprint_vertices, initial_velocities = plot_archive(
             axis,
             path,
             color,
@@ -208,6 +244,9 @@ def main():
             args.show_trajectories,
             args.show_footprints,
             args.fuse_footprints,
+        )
+        velocity_bounds.append(
+            f"{path.name} ({color}):\n{format_velocity_bounds(initial_velocities)}"
         )
         if args.show_footprints:
             for footprint_index, footprint_vertices_for_start in enumerate(footprint_vertices):
@@ -225,7 +264,11 @@ def main():
 
     if args.show_trajectories:
         axis.plot(0.0, 0.0, marker="s", color="black", markersize=5, label="start")
-    axis.set_title("Rollout Archive Overlay")
+    figure.suptitle(
+        "Rollout Archive Overlay\nSampled initial-velocity bounds:\n"
+        + "\n".join(velocity_bounds),
+        fontsize=9,
+    )
     axis.set_xlabel("world x [m]")
     axis.set_ylabel("world y [m]")
     axis.relim()
@@ -233,7 +276,6 @@ def main():
     axis.set_aspect("equal", adjustable="box")
     axis.grid(True, alpha=0.25)
     axis.legend()
-    figure.tight_layout()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(args.output, dpi=160)
     if args.show_figure:

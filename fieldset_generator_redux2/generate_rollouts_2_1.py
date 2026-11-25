@@ -27,7 +27,6 @@ from velocity_polytope import (
 
 DEFAULT_CONFIG = Path(__file__).with_name("fieldset_config.json")
 MODEL_NAME = "sliding-coulomb-fixed-axis"
-FILENAME_LABEL = "fixed-axis"
 
 
 def load_config(path):
@@ -352,12 +351,9 @@ def main(argv=None):
             "boundary velocities"
         )
 
-        output_path = (
-            args.output_dir
-            / f"{field['name']}_{FILENAME_LABEL}_rollouts.png"
-        )
+        output_path = args.output_dir / f"{field['name']}_rollouts.png"
         data_output_path = (
-            args.data_output_dir / f"{field['name']}_{FILENAME_LABEL}_rollouts.npz"
+            args.data_output_dir / f"{field['name']}_rollouts.npz"
             if args.save_rollout_data
             else None
         )
