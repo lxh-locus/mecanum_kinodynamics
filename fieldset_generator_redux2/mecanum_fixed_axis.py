@@ -22,6 +22,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
+_ROLLER_DIRECTIONS = (
+    (2**-0.5, -(2**-0.5)),
+    (2**-0.5,  2**-0.5),
+    (2**-0.5,  2**-0.5),
+    (2**-0.5, -(2**-0.5)),
+)
+
 
 @dataclass(frozen=True)
 class MecanumPhysicsParams:
@@ -33,10 +40,9 @@ class MecanumPhysicsParams:
         wheel_radius: Wheel radius in meters.
         body_mass: Platform mass in kilograms.
         body_yaw_inertia: Platform yaw inertia in kg m^2.
-        roller_directions: Four roller rotation-axis directions in the body
-            frame, ordered as front-left, front-right, rear-left, rear-right.
-            The body frame is FLU: x forward, y left, and z up. Each direction
-            is a 2D ``(x, y)`` vector; its sign selects an axis orientation.
+        roller_directions: Fixed unit roller-axis directions in the body frame,
+            ordered as front-left, front-right, rear-left, rear-right. The body
+            frame is FLU: x forward, y left, and z up.
     """
 
     wb_hwidth: float = 0.2405
@@ -44,25 +50,10 @@ class MecanumPhysicsParams:
     wheel_radius: float = 3 * 0.0254
     body_mass: float = 100.0
     body_yaw_inertia: float = 8.174  # 1/12*100*(.812^2 + .567^2)
-    roller_directions: tuple = (
-        (1.0, -1.0),
-        (1.0, 1.0),
-        (1.0, 1.0),
-        (1.0, -1.0),
-    )
 
-
-def _normalized_roller_directions(params):
-    # TODO: Would it make sense to embedded this in the physics model above, since mecanum is [almost] always 45deg tilts?
-    # for example, on initialization, set to ( (cos(45deg), sin(-45deg)), etc... )
-    """Return the validated, unit-norm (4, 2) roller-direction array."""
-    roller_directions = np.asarray(params.roller_directions, dtype=float)
-    if roller_directions.shape != (4, 2):
-        raise ValueError("params.roller_directions must have shape (4, 2)")
-    roller_norms = np.linalg.norm(roller_directions, axis=1)
-    if np.any(roller_norms <= 0.0):
-        raise ValueError("params.roller_directions must contain nonzero vectors")
-    return roller_directions / roller_norms[:, np.newaxis]
+    @property
+    def roller_directions(self) -> np.ndarray:
+        return np.asarray(_ROLLER_DIRECTIONS, dtype=float)
 
 
 def individual_wheel_braking_deceleration(
@@ -77,8 +68,7 @@ def individual_wheel_braking_deceleration(
 
     Args:
         max_body_x_deceleration: Positive total body-x deceleration in m/s^2.
-        params: Physical model parameters containing the four body-frame roller
-            directions. The current calibration assumes their layout is
+        params: Physical model parameters. The roller directions are fixed and
             symmetric.
     Returns:
         The equal axis-constrained braking deceleration for one wheel in m/s^2.
@@ -87,7 +77,7 @@ def individual_wheel_braking_deceleration(
     """
     if max_body_x_deceleration <= 0.0:
         raise ValueError("max_body_x_deceleration must be positive")
-    roller_directions = _normalized_roller_directions(params)
+    roller_directions = params.roller_directions
     body_x_gain = np.sum(np.abs(roller_directions[:, 0]))
     return max_body_x_deceleration / body_x_gain
 
@@ -99,8 +89,8 @@ def _sliding_contact_data(body_velocity, params, tolerance):
         body_velocity: Translational body velocity ``[vx, vy]`` or full planar
             velocity ``[vx, vy, yaw_rate]``. The yaw rate contributes to each
             wheel's local contact velocity when present.
-        params: Mecanum physical parameters containing wheel half-dimensions
-            and the four body-frame roller directions.
+        params: Mecanum physical parameters containing wheel half-dimensions.
+            The roller directions are fixed by the model.
         tolerance: Positive threshold used to identify negligible body and
             wheel-contact velocities.
     Returns:
@@ -117,8 +107,7 @@ def _sliding_contact_data(body_velocity, params, tolerance):
           dot product of each roller direction with its contact direction.
     Raises:
         ValueError: If ``body_velocity`` does not have shape ``(2,)`` or
-            ``(3,)``, ``tolerance`` is not positive, or the roller directions
-            do not have shape ``(4, 2)`` or contain a zero vector.
+            ``(3,)``, or ``tolerance`` is not positive.
     """
     velocity = np.asarray(body_velocity, dtype=float)
     if velocity.shape not in ((2,), (3,)):
@@ -141,7 +130,7 @@ def _sliding_contact_data(body_velocity, params, tolerance):
         ],
         dtype=float,
     )
-    roller_directions = _normalized_roller_directions(params)
+    roller_directions = params.roller_directions
 
     contact_velocities = np.column_stack(
         [

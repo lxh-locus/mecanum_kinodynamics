@@ -18,13 +18,9 @@ def test_individual_wheel_braking_deceleration_calibrates_body_x_limit():
     np.testing.assert_allclose(wheel_braking, np.sqrt(2.0))
 
 
-def test_individual_wheel_braking_deceleration_rejects_invalid_inputs():
+def test_individual_wheel_braking_deceleration_rejects_nonpositive_input():
     with pytest.raises(ValueError, match="positive"):
         individual_wheel_braking_deceleration(0.0)
-
-    params = MecanumPhysicsParams(roller_directions=((0.0, 0.0),) * 4)
-    with pytest.raises(ValueError, match="nonzero"):
-        individual_wheel_braking_deceleration(4.0, params=params)
 
 
 def test_sliding_deceleration_returns_zero_for_stationary_body():
