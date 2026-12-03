@@ -178,53 +178,88 @@ Recheck the target before implementation if it changes again.
 
 Implementation step 1 is a data-gathering and mapping-decision step. It is
 complete when every question below has a recorded answer. Questions A.1–A.4
-are inventory work against the target configuration; B.5–C.13 require data
-from the target configs and the safety/hardware owners; D.14–F.20 are design
+are inventory work against the target configuration; B.5–C.9 require data
+from the target configs and the safety/hardware owners; D.10–F.16 are design
 decisions that gate implementation steps 3–5.
 
 ### A. Configuration inventory — what must the model cover?
 
-1. Which exact robot revisions exist in the target configuration under the
-   v2, a1, and a2 families? (Enumerate by revision, not family.)
-2. For each revision, which loads (bare, shelved, appliance payloads, etc.)
-   are defined?
-3. For each revision, which field types are defined (normal braking, DTS,
-   stationary, superstructure, library, buffered)?
-4. Which combinations of (revision × load × field type) therefore actually
-   need the new model, and which can be explicitly excluded?
+1. Which exact robot revisions exist under v2, a1, and a2? **Answer:**
+   v2p0, v2p2, v2p3, v2p4, a1p1, a1p2, a1p3, and a2.
+2. Which loads are defined for each revision? **Answer:** All loads.
+3. Which field types are defined, and which use robot braking deceleration?
+   **Answer:** Field types are normal operation, DTS, DTZ, protection,
+   proximity, and superstructure. Stationary is a fieldset category; field
+   libraries and buffering are generation mechanisms.
+
+   | Field/path | Current `get_path()` behavior and deceleration source |
+   |---|---|
+   | Normal operation | Dynamic limits; `yaw_response=False`; excluded from Coulomb. |
+   | DTS | Uses `get_path()` and DTS-specific limits, but does not use brakes; Coulomb model is inapplicable. |
+   | DTZ | Appliance override, else robot brake deceleration, when DTS is absent; dynamic limits and excluded from Coulomb when DTS is present. |
+   | Protection, proximity | Appliance brake override, else robot brake deceleration. |
+   | Superstructure | Separate fixed elevator-response integration; non-`free_motion` library entries use special geometry. |
+   | Non-superstructure library entries | `FieldGenerator` uses robot brake deceleration. |
+
+   Dynamic limits and `brake_deceleration` are separate config values, though
+   dynamic limits can govern deceleration. Dynamic-limit fields are excluded
+   from Coulomb when their limits are not physical braking deceleration.
+4. Which revision × load × field-type combinations need the new model or are
+   excluded? **Answer:** No revisions or loads are excluded. Candidate paths
+   are protection, proximity, DTZ without DTS, and non-superstructure library
+   entries. Exclude DTS (including generated DTS stationary fields),
+   superstructure, suppressed stationary-category fields, and contract
+   manufacturer test geometry. Include buffered geometry only when derived
+   from an in-scope field. Normal-operation and DTZ-with-DTS fields are
+   excluded because their dynamic limits are not physical braking deceleration.
 
 ### B. Physical parameters — what are the approved values per revision?
 
-The prototype hardcodes defaults in `MecanumPhysicsParams`
-([mecanum_fixed_axis.py](mecanum_fixed_axis.py)): `wb_hwidth=0.2405`,
-`wb_hlength=0.25`, `wheel_radius=3*0.0254`, `body_mass=100.0`,
-`body_yaw_inertia=8.174`. For each robot revision:
+The prototype has placeholder defaults in `MecanumPhysicsParams`
+([mecanum_fixed_axis.py](mecanum_fixed_axis.py)); they are not approved
+production values and must not be used as fallbacks.
 
-5. What are the approved half-wheelbase width and length?
-6. What is the approved wheel radius?
-7. Are the roller directions actually the fixed ±45° X-pattern assumed in
-   `_ROLLER_DIRECTIONS`, for every revision? (The prototype treats this as
-   unconfigurable.)
-8. What are the approved mass and yaw inertia — and how do they change per
-   load? (The prototype assumes one mass/inertia; loads change both, and the
-   default inertia is a slab estimate, not a measured value.)
-9. What is the wheel-speed limit per revision (needed by the
-   kinematic-polytope sampler in step 5)?
-10. Is the equal-wheel-loading assumption (¼ weight per wheel) acceptable for
-    each load, including offset appliance payloads?
+5. For each robot revision, what are the approved half-wheelbase width and
+   length, drive-wheel radius, and maximum wheel speed, and what is the
+   authoritative source for each value?
+6. For each revision and load, what body mass and yaw inertia should the model
+   use, and what is the authoritative source for those load-dependent values?
+
+**Answer / implementation:** Add the lightweight
+`mecanum_parameters` module at
+`src/fieldset_generator/safety_configuration/src/mecanum_parameters/mecanum_parameters.py`.
+It will provide explicit robot geometry and wheel-speed parameters keyed by
+robot revision (`type`, `subtype`), with no fallback to prototype defaults.
+Keep body mass and yaw inertia in separate load-aware parameters rather than
+revision-only entries. Assume equal wheel loading (¼ of the weight per wheel).
+
+The generated templates and `laser_profiles` configurations record the
+robot's overall footprint, limits, and sensor poses; appliance records include
+cart `wheel_size`. These do not establish wheel-center spacing or the robot's
+drive-wheel radius. The approved values and their authoritative source still
+need to be identified and recorded before implementation.
 
 ### C. Braking calibration — what anchors the Coulomb model?
 
-11. What is the authoritative source of braking deceleration per
+7. What is the authoritative source of braking deceleration per
     robot/appliance — the existing `brake_deceleration` configuration values,
-    or measured braking runs?
-12. Is the prototype's calibration convention
+    or measured braking runs? **Answer:** The existing `brake_deceleration` config values. (Measured runs are used to determine those values.)
+8. Is the prototype's calibration convention
     (`individual_wheel_braking_deceleration`, which anchors the per-wheel
     deceleration to the body-x limit) the approved convention, or should
-    calibration anchor to Y or the worst axis?
-13. When an appliance-specific brake deceleration override is configured,
+    calibration anchor to Y or the worst axis? **Answer:** Keep body-X as the
+    anchor for now, but use the mass/inertia-aware calibration described in
+    C.9 rather than assuming the prototype helper is sufficient.
+9. When an appliance-specific brake deceleration override is configured,
     does it recalibrate the wheel-level parameter, and with which
-    mass/inertia?
+    mass/inertia? **Answer:** Recalibrate for the appliance-specific override
+    with a new calibration that accounts for mass and yaw inertia; the
+    prototype helper alone does not. Use one conservative mass/inertia
+    envelope per robot revision across all loads for calibration. Keep the
+    underlying load-specific values separate as noted in B.6. The parameters
+    and calibration values may temporarily live in the
+    `mecanum_parameters` module specified in B. Add a TODO to add explicit
+    per-wheel braking deceleration values to the imported robot config files.
 
 ### D. Limit mapping — how do independent X/Y/yaw limits feed a coupled model?
 
@@ -232,35 +267,44 @@ The production generator consumes independent per-field X, Y, and yaw
 acceleration limits; the coupled model has essentially one friction parameter
 plus geometry.
 
-14. Given a field supplying separate X, Y, and yaw limits, which one(s) drive
-    the model — and what happens when the implied Y or yaw behavior of the
-    coupled model is less conservative than the field's stated Y/yaw limit?
-15. How are the `next_field` velocity limits mapped to the model's
-    initial-velocity sampling (coordinate order, signs, frame)?
+10. Given a field's separate X/Y/yaw limits, which drive the model?
+    **Answer:** Calibrate on X only; accept Y/yaw differences. Reject
+    generation only for invalid X calibration or missing/invalid inputs. **Answer** For the time being, we'll stick with the model's single friction parameter and ignore the others when the slidind coulomb model is in use. Note, there may be a difference between robot deceleration (active motor control) and braking deceleration (sliding).
+11. Should coupled rollouts sample the same axis-aligned boundary of
+    `next_field` velocity limits as current `get_path()`, or only the portion
+    inside the mecanum kinematic polytope, preserving asymmetric positive and
+    negative bounds? **Answer:** That will depend if the kinematic polytope sampling option is enabled. If enabled, yes, if not, use the current method.
 
 ### E. Special cases — which field behaviors are supported at all?
 
-16. **DTS:** DTS fields use their own acceleration limits that are not
+12. **DTS:** DTS fields use their own acceleration limits that are not
     friction braking. Is the Coulomb model applicable there, or must DTS
-    fields reject/bypass the new model?
-17. **`yaw_response=False`:** production zeroes yaw acceleration, but the
+    fields reject/bypass the new model? **Answer:** The Coulomb model is not applicable here since DTS does not use brakes.
+13. **`yaw_response=False`:** production zeroes yaw acceleration, but the
     coupled model inherently generates yaw moments. Is this combination
     supported, mapped somehow (e.g., force yaw rate to 0 in sampling), or
-    rejected?
-18. **Non-friction acceleration fields** generally (anything whose limit is
-    not physical braking): supported, mapped, or rejected?
-19. **Superstructure / stationary / library fields:** confirmed out of scope
-    (legacy path), or in scope?
+    rejected? **Answer:** Reject Coulomb generation with a clear error when
+    `yaw_response=False`; do not generate the field.
+14. **Non-friction acceleration fields** generally (anything whose limit is
+    not physical braking): supported, mapped, or rejected? **Answer:** Exclude
+    them from Coulomb generation. This includes normal-operation and
+    DTZ-with-DTS fields, which use dynamic limits rather than physical
+    braking deceleration.
+15. **Superstructure / stationary / library fields:** confirmed out of scope
+    (legacy path), or in scope? **Answer:** Non-superstructure library entries
+    are in scope. Superstructure, suppressed stationary-category fields, and
+    contract-manufacturer test geometry remain excluded.
 
 ### F. Rejection policy — what happens outside the supported set?
 
-20. For each unsupported or uncalibrated (revision × load × field type)
+16. For each unsupported or uncalibrated (revision × load × field type)
     combination: should generation fail loudly, or fall back to the legacy
     model with the new selector effectively ignored? (The plan forbids
     silently using prototype defaults — so what is the explicit, visible
-    behavior?)
-21. Who signs off on the approved parameter set, and where is it recorded
-    (configuration files, package docs, release notes)?
+    behavior?) **Answer:** Fail the affected field with a clear error for
+    unsupported fields and for in-scope combinations with missing or invalid
+    calibration. Do not fall back to the legacy model; other fields may
+    continue generating.
 
 ## Decisions required before implementation
 
